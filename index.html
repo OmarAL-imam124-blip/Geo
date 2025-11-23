@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>الموسوعة التفاعلية للخرائط الطبوغرافية</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.7.1/gsap.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Cairo', sans-serif; background-color: #000; user-select: none; }
+        #canvas-container { width: 100vw; height: 100vh; display: block; }
+        
+        /* شاشة التحميل */
+        #loading-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle at center, #0f172a, #000);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            z-index: 9999; transition: opacity 0.8s;
+        }
+        .loader-ring {
+            width: 60px; height: 60px; border: 4px solid #0d9488; border-top-color: #fff;
+            border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* بطاقة المعلومات المحسنة */
+        .info-card {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%) scale(0.8);
+            width: 90%; max-width: 550px;
+            max-height: 85vh;
+            background: rgba(15, 23, 42, 0.95);
+            backdrop-filter: blur(12px);
+            border: 1px solid #334155; border-top: 4px solid #14b8a6;
+            border-radius: 16px; padding: 25px;
+            color: white; opacity: 0; pointer-events: none;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.9);
+            transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+            z-index: 20; display: none;
+            display: flex; flex-direction: column;
+        }
+        .info-card.active { opacity: 1; pointer-events: auto; transform: translate(-50%, -50%) scale(1); display: flex; }
+        
+        .card-header { flex-shrink: 0; display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 1px solid #334155; padding-bottom: 10px;}
+        .card-title { font-size: 1.6rem; font-weight: 800; color: #2dd4bf; }
+        
+        .card-body {
+            overflow-y: auto;
+            padding-right: 5px;
+        }
+        .card-body::-webkit-scrollbar { width: 6px; }
+        .card-body::-webkit-scrollbar-track { background: #1e293b; }
+        .card-body::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+
+        .card-content { font-size: 1rem; line-height: 1.7; color: #e2e8f0; margin-bottom: 15px; text-align: justify; }
+        .card-content strong { color: #5eead4; }
+        .card-content ul { list-style: none; padding: 0; margin-top: 10px; background: rgba(0,0,0,0.2); border-radius: 8px; padding: 10px; }
+        .card-content li { position: relative; padding-right: 20px; margin-bottom: 8px; border-bottom: 1px dashed #334155; padding-bottom: 5px; }
+        .card-content li:last-child { border-bottom: none; }
+        .card-content li::before { content: "✔"; color: #14b8a6; position: absolute; right: 0; font-size: 0.8rem; top: 5px;}
+
+        .diagram-container {
+            background: #fff; padding: 5px; border-radius: 8px; margin-top: 10px; text-align: center;
+        }
+        .diagram-caption { color: #0f172a; font-size: 0.8rem; font-weight: bold; margin-top: 5px; display: block; }
+
+        .audio-btn {
+            background: rgba(255,255,255,0.1); border: none; color: #fbbf24;
+            width: 35px; height: 35px; border-radius: 50%; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; transition: 0.2s; flex-shrink: 0;
+        }
+        .audio-btn:hover { background: #fbbf24; color: #000; transform: scale(1.1); }
+        .audio-btn.playing { animation: pulse 1s infinite; background: #fbbf24; color: #000; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+
+        .close-btn { position: absolute; top: 15px; left: 15px; color: #94a3b8; cursor: pointer; font-size: 1.2rem; transition: 0.2s; z-index: 30;}
+        .close-btn:hover { color: #ef4444; transform: rotate(90deg); }
+
+        .tour-list {
+            position: absolute; top: 80px; right: 20px; width: 260px;
+            background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(10px);
+            border-radius: 12px; padding: 15px; border: 1px solid #334155;
+            max-height: 65vh; overflow-y: auto; z-index: 5;
+            transform: translateX(0); transition: transform 0.3s;
+        }
+        .tour-item {
+            padding: 12px; margin-bottom: 8px; border-radius: 8px; cursor: pointer;
+            display: flex; align-items: center; gap: 12px; color: #cbd5e1; transition: 0.2s; background: rgba(255,255,255,0.05);
+        }
+        .tour-item:hover { background: rgba(255,255,255,0.15); transform: translateX(-5px); }
+        .tour-item.active { background: linear-gradient(90deg, rgba(20, 184, 166, 0.2), transparent); color: #5eead4; border-right: 3px solid #5eead4; }
+        .tour-num { font-weight: bold; background: #0f766e; color: white; width: 26px; height: 26px; border-radius: 50%; display: flex; justify-content: center; align-items: center; font-size: 0.85rem; box-shadow: 0 2px 5px rgba(0,0,0,0.3); }
+
+        .ui-panel {
+            position: absolute; bottom: 30px; width: 100%;
+            display: flex; justify-content: center; gap: 15px; z-index: 10; pointer-events: none;
+        }
+        .ui-btn {
+            pointer-events: auto;
+            background: rgba(15, 23, 42, 0.9); border: 1px solid #334155;
+            color: white; padding: 10px 30px; border-radius: 30px;
+            font-family: 'Cairo'; font-weight: bold; cursor: pointer;
+            transition: all 0.3s; display: flex; align-items: center; gap: 10px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+        }
+        .ui-btn:hover { background: #0d9488; transform: translateY(-3px); }
+
+        /* اختبار المعلومات */
+        .quiz-overlay {
+            position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+            background: rgba(190, 18, 60, 0.9); color: white;
+            padding: 15px 40px; border-radius: 50px;
+            font-weight: bold; font-size: 1.1rem;
+            box-shadow: 0 10px 30px rgba(190, 18, 60, 0.4);
+            z-index: 30; display: none; animation: slideDown 0.5s;
+            border: 2px solid #fda4af;
+        }
+        @keyframes slideDown { from { top: -100px; } to { top: 20px; } }
+
+        @media (max-width: 768px) {
+            .tour-list { display: none; } 
+            .info-card { width: 95%; max-height: 80vh; }
+            .ui-btn { padding: 8px 20px; font-size: 0.9rem; }
+        }
+    </style>
+</head>
+<body dir="rtl">
+
+    <!-- شاشة التحميل -->
+    <div id="loading-screen">
+        <div class="loader-ring"></div>
+        <h2 class="text-white text-2xl font-bold mb-2">جاري تحميل الموسوعة الجغرافية</h2>
+        <p class="text-gray-400 text-sm">نجهز لك كوكب الأرض...</p>
+    </div>
+
+    <!-- بيانات المشروع (يسار الصفحة) -->
+    <div class="absolute top-6 left-6 z-10 text-left pointer-events-none" dir="ltr">
+        <div class="text-teal-400 font-bold text-sm">Project By:</div>
+        <h2 class="text-xl font-extrabold text-white drop-shadow-lg">Omar Abdelhamid AL-imam</h2>
+        <p class="text-gray-400 text-sm font-semibold">
+            فرقة ثانية  - <span class="text-teal-300">بقسم الجيوماتكس.</span>
+        </p>
+    </div>
+
+    <!-- عنوان الصفحة -->
+    <div class="absolute top-6 right-6 z-10 text-right pointer-events-none">
+        <h1 class="text-3xl font-bold text-teal-400 drop-shadow-lg">الخرائط الطبوغرافية</h1>
+        <p class="text-gray-300 text-sm opacity-80">رحلة تعليمية شاملة</p>
+    </div>
+
+    <div id="quizOverlay" class="quiz-overlay">
+        <i class="fas fa-question-circle ml-2"></i> <span id="quizQuestion">سؤال الاختبار...</span>
+    </div>
+
+    <div class="tour-list" id="tourList">
+        <div class="text-teal-400 font-bold mb-3 pb-2 border-b border-gray-600 text-sm flex justify-between items-center">
+            <span><i class="fas fa-book-reader ml-2"></i> محتويات المنهج</span>
+            <span class="bg-teal-900 text-teal-200 px-2 py-0.5 rounded text-xs">7 فصول</span>
+        </div>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <!-- بطاقة المعلومات المتطورة -->
+    <div class="info-card" id="infoCard">
+        <i class="fas fa-times close-btn" onclick="closeInfo()"></i>
+        
+        <div class="card-header">
+            <h2 class="card-title" id="cardTitle">العنوان</h2>
+            <button class="audio-btn" id="speakBtn" onclick="toggleSpeech()" title="استماع للشرح">
+                <i class="fas fa-volume-up"></i>
+            </button>
+        </div>
+
+        <div class="card-body">
+            <div class="card-content" id="cardContent">
+                <!-- النص سيتم تعبئته هنا -->
+            </div>
+            
+            <!-- حاوية الصورة / الرسم التوضيحي -->
+            <div class="diagram-container hidden" id="diagramContainer">
+                <img id="cardImage" src="" class="w-full h-auto object-contain max-h-48 rounded cursor-pointer transition hover:scale-105" onclick="openFullscreen(this)">
+                <span class="diagram-caption" id="imageCaption">شكل توضيحي</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="ui-panel">
+        <button class="ui-btn" onclick="moveTour(-1)"><i class="fas fa-chevron-right"></i> السابق</button>
+        <button class="ui-btn" style="background-color: #be123c; border-color: #f43f5e;" onclick="toggleQuizMode()">
+            <i class="fas fa-puzzle-piece"></i> <span id="quizBtnText">اختبر معلوماتك</span>
+        </button>
+        <button class="ui-btn" onclick="moveTour(1)">التالي <i class="fas fa-chevron-left"></i></button>
+    </div>
+
+    <script>
+        // --- 1. المحتوى التعليمي الثري (Data) ---
+        const locations = [
+            { 
+                id: 1, 
+                lat: 30.0444, lon: 31.2357, 
+                title: "مفهوم الخريطة", 
+                question: "أين يقع المركز الذي انطلقت منه فكرة أن 'الخريطة تعني قطعة القماش (Mappa)'؟", 
+                content: `
+                    <p>الخريطة ليست مجرد رسم، بل هي <strong>لغة تواصل عالمية</strong>. هي تمثيل اصطلاحي لسطح الأرض المقوس (ثلاثي الأبعاد) على سطح مستوٍ (ثنائي الأبعاد) مثل الورق.</p>
+                    <p>كلمة خريطة (Map) مشتقة من الكلمة اللاتينية <strong>Mappa</strong> وتعني "قطعة القماش"، حيث كانت الخرائط قديماً ترسم على الأقمشة والجلود لسهولة حملها.</p>
+                    <p>لكي تكون الخريطة دقيقة، نحتاج إلى:</p>
+                    <ul>
+                        <li><strong>مسقط (Projection):</strong> لتحويل الكرة إلى سطح مستو.</li>
+                        <li><strong>مقياس رسم (Scale):</strong> لتصغير المسافات الحقيقية.</li>
+                        <li><strong>رموز (Symbols):</strong> لتمثيل الظواهر الطبيعية والبشرية.</li>
+                    </ul>
+                `, 
+                img: "https://upload.wikimedia.org/wikipedia/commons/thumb/b/bu/Map_symbol_museum.png/600px-Map_symbol_museum.png",
+                caption: "نموذج لخريطة قديمة توضح المفهوم"
+            },
+            { 
+                id: 2, 
+                lat: 48.8566, lon: 2.3522, 
+                title: "أهمية الخرائط", 
+                question: "اضغط على الموقع الذي يوضح دور الخرائط في 'توطين المشروعات' وفهم العلاقات المكانية (أوروبا).", 
+                content: `
+                    <p>تلعب الخرائط دوراً حيوياً في حياتنا اليومية وفي إدارة الدول، وتتمثل أهميتها في:</p>
+                    <ul>
+                        <li><strong>تحويل الوهم إلى واقع:</strong> تجسيد خطوط الطول ودوائر العرض الوهمية لنستطيع تحديد المواقع بدقة.</li>
+                        <li><strong>توطين المشروعات:</strong> اختيار أنسب الأماكن لبناء المدن، السدود، وشبكات الطرق.</li>
+                        <li><strong>العلاقات المكانية:</strong> فهم العلاقة بين الإنسان وبيئته (مثل: لماذا يتركز السكان بجوار الأنهار؟).</li>
+                        <li><strong>الاستخدام العسكري:</strong> لا غنى عنها في التخطيط للعمليات وتوجيه القوات.</li>
+                    </ul>
+                `, 
+                img: "https://upload.wikimedia.org/wikipedia/commons/thumb/7/73/Mercator_projection_SW.jpg/640px-Mercator_projection_SW.jpg",
+                caption: "الخرائط أساس الملاحة العالمية"
+            },
+            { 
+                id: 3, 
+                lat: 35.6762, lon: 139.6503, 
+                title: "تصنيف الخرائط", 
+                question: "أين نجد شرحاً لتصنيف الخرائط حسب (المقياس، المحتوى، والغرض)؟ (آسيا)", 
+                content: `
+                    <p>لا توجد خريطة واحدة تصلح لكل شيء، لذلك نصنفها إلى:</p>
+                    <ul>
+                        <li><strong>حسب المقياس:</strong>
+                            <br>- خرائط <strong>مليونية</strong> (صغيرة المقياس للأطالس).
+                            <br>- خرائط <strong>طبوغرافية</strong> (متوسطة المقياس).
+                            <br>- خرائط <strong>تخطيطية/كدسترالية</strong> (كبيرة المقياس للمدن).
+                        </li>
+                        <li><strong>حسب المحتوى:</strong> خرائط طبيعية (تضاريس، مناخ) وبشرية (سكان، اقتصاد).</li>
+                        <li><strong>حسب الغرض:</strong> خرائط عسكرية، ملاحية، تعليمية، وسياحية.</li>
+                    </ul>
+                `, 
+                img: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/World_map_%28blue_dots%29.svg/640px-World_map_%28blue_dots%29.svg.png",
+                caption: "تنوع الخرائط يخدم أغراضاً مختلفة"
+            },
+            { 
+                id: 4, 
+                lat: 40.7128, lon: -74.0060, 
+                title: "الخريطة الطبوغرافية", 
+                question: "ابحث عن الدولة التي تشرح مفهوم 'خطوط الكنتور' لتمثيل البعد الثالث (أمريكا الشمالية).", 
+                content: `
+                    <p>هي "سيدة الخرائط" وأكثرها دقة. تتميز بأنها:</p>
+                    <p>تجمع بين الظواهر <strong>الطبيعية</strong> (جبال، أنهار) و<strong>البشرية</strong> (طرق، مباني) في آن واحد.</p>
+                    <p>تعتمد بشكل أساسي على <strong>خطوط الكنتور</strong> (Contour Lines) لتمثيل البعد الثالث (الارتفاع). خطوط الكنتور هي خطوط وهمية تصل بين النقاط التي لها نفس الارتفاع عن سطح البحر.</p>
+                    <p><strong>كيف نقرؤها؟</strong></p>
+                    <ul>
+                        <li>خطوط متقاربة = انحدار شديد (جرف).</li>
+                        <li>خطوط متباعدة = انحدار خفيف (سهل).</li>
+                        <li>دوائر مغلقة = قمة جبل أو تل.</li>
+                    </ul>
+                `, 
+                img: "https://upload.wikimedia.org/wikipedia/commons/thumb/f/fb/Topographic_map_of_Mt._Rainier.jpg/640px-Topographic_map_of_Mt._Rainier.jpg",
+                caption: "لاحظ كيف توضح الخطوط شكل الجبل"
+            },
+            { 
+                id: 5, 
+                lat: -22.9068, lon: -43.1729, 
+                title: "عناصر الخريطة", 
+                question: "توجه إلى أمريكا الجنوبية للتعرف على 'أساسيات الخريطة' مثل العنوان والمفتاح.", 
+                content: `
+                    <p>لكي تكون الخريطة رسمية وصحيحة، يجب أن تحتوي على "أساسيات" لا غنى عنها:</p>
+                    <ul>
+                        <li><strong>العنوان:</strong> يوضح موضوع الخريطة ومكانها.</li>
+                        <li><strong>اتجاه الشمال:</strong> لمعرفة التوجيه الصحيح (شمال جغرافي، مغناطيسي).</li>
+                        <li><strong>مقياس الرسم:</strong> لمعرفة المسافات الحقيقية.</li>
+                        <li><strong>المفتاح (الدليل):</strong> لفك شفرة الرموز والألوان المستخدمة.</li>
+                        <li><strong>الإطار:</strong> يحدد منطقة الدراسة.</li>
+                        <li><strong>الإحداثيات:</strong> لتحديد الموقع الفلكي بدقة.</li>
+                    </ul>
+                `, 
+                img: "https://upload.wikimedia.org/wikipedia/commons/thumb/8/83/Map_elements.png/640px-Map_elements.png",
+                caption: "العناصر الأساسية لأي خريطة"
+            },
+            { 
+                id: 6, 
+                lat: 51.5074, lon: -0.1278, 
+                title: "الشبكة الإحداثية", 
+                question: "أين يقع الموقع الذي يقسم الكرة الأرضية شرقاً وغرباً (خط غرينتش)؟", 
+                content: `
+                    <p>هي شبكة وهمية تغطي الكرة الأرضية لتحديد المواقع بدقة متناهية.</p>
+                    <ul>
+                        <li><strong>دوائر العرض (Latitudes):</strong>
+                            <br>- عددها 180 دائرة.
+                            <br>- أهمها: <strong>الاستواء (0)</strong>، مدار السرطان (23.5 ش)، مدار الجدي (23.5 ج).
+                            <br>- تفيد في معرفة المناخ.
+                        </li>
+                        <li><strong>خطوط الطول (Longitudes):</strong>
+                            <br>- عددها 360 خط.
+                            <br>- أهمها: <strong>خط غرينتش (0)</strong>.
+                            <br>- تفيد في معرفة الزمن والتوقيت.
+                        </li>
+                    </ul>
+                `, 
+                img: "https://upload.wikimedia.org/wikipedia/commons/thumb/6/62/Latitude_and_Longitude_of_the_Earth.svg/640px-Latitude_and_Longitude_of_the_Earth.svg.png",
+                caption: "رسم توضيحي لشبكة الطول والعرض"
+            },
+            { 
+                id: 7, 
+                lat: -33.8688, lon: 151.2093, 
+                title: "مقياس الرسم", 
+                question: "أخيراً، في أستراليا، ما هو نوع المقياس الذي 'لا يتأثر بالتصغير'؟", 
+                content: `
+                    <p>هو النسبة بين المسافة على الخريطة وما يقابلها على الطبيعة. بدونه تصبح الخريطة مجرد رسم تقريبي.</p>
+                    <p><strong>أنواعه:</strong></p>
+                    <ul>
+                        <li><strong>المقياس الكتابي:</strong> (مثال: 1 سم لكل 1 كم). سهل القراءة لكنه يتأثر عند تكبير/تصغير الصورة.</li>
+                        <li><strong>الكسر البياني (R.F):</strong> (مثال: 1:50,000). لغة عالمية لا تعتمد على وحدة قياس معينة.</li>
+                        <li><strong>المقياس الخطي:</strong> (عبارة عن مسطرة مرسومة). هو <strong>الأفضل والأدق</strong> لأنه يكبر ويصغر مع الخريطة، فيظل القياس صحيحاً دائماً.</li>
+                    </ul>
+                `, 
+                img: "https://upload.wikimedia.org/wikipedia/commons/thumb/b/b7/Map_scales.svg/640px-Map_scales.svg.png",
+                caption: "مقارنة بين أنواع مقاييس الرسم المختلفة"
+            }
+        ];
+
+        // --- 2. إعداد المشهد (Three.js) ---
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.z = 20;
+        
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.enablePan = false;
+        controls.minDistance = 10;
+        controls.maxDistance = 45;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.6;
+
+        // --- 3. بناء الكوكب ---
+        const earthGroup = new THREE.Group();
+        scene.add(earthGroup);
+
+        const loadingManager = new THREE.LoadingManager(() => {
+            const loadingScreen = document.getElementById('loading-screen');
+            loadingScreen.style.opacity = '0';
+            setTimeout(() => loadingScreen.style.display = 'none', 800);
+        });
+
+        const textureLoader = new THREE.TextureLoader(loadingManager);
+
+        // الأرض
+        const earthGeo = new THREE.SphereGeometry(5, 64, 64);
+        const earthMat = new THREE.MeshPhongMaterial({
+            map: textureLoader.load('https://upload.wikimedia.org/wikipedia/commons/thumb/c/cd/Land_ocean_ice_2048.jpg/1024px-Land_ocean_ice_2048.jpg'),
+            bumpMap: textureLoader.load('https://upload.wikimedia.org/wikipedia/commons/thumb/c/cd/Land_ocean_ice_2048.jpg/1024px-Land_ocean_ice_2048.jpg'),
+            bumpScale: 0.08,
+            specularMap: textureLoader.load('https://upload.wikimedia.org/wikipedia/commons/thumb/c/cd/Land_ocean_ice_2048.jpg/1024px-Land_ocean_ice_2048.jpg'),
+            specular: new THREE.Color(0x333333),
+            shininess: 15
+        });
+        const earth = new THREE.Mesh(earthGeo, earthMat);
+        earthGroup.add(earth);
+
+        // طبقة السحب
+        const cloudGeo = new THREE.SphereGeometry(5.05, 64, 64);
+        const cloudMat = new THREE.MeshPhongMaterial({
+            map: textureLoader.load('https://upload.wikimedia.org/wikipedia/commons/thumb/c/cd/Land_ocean_ice_2048.jpg/1024px-Land_ocean_ice_2048.jpg'),
+            transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending
+        });
+        const clouds = new THREE.Mesh(cloudGeo, cloudMat);
+        earthGroup.add(clouds);
+
+        // الغلاف الجوي
+        const atmoGeo = new THREE.SphereGeometry(5.2, 64, 64);
+        const atmoMat = new THREE.MeshPhongMaterial({
+            color: 0x3b82f6, transparent: true, opacity: 0.15, side: THREE.BackSide, blending: THREE.AdditiveBlending
+        });
+        const atmosphere = new THREE.Mesh(atmoGeo, atmoMat);
+        scene.add(atmosphere);
+
+        // النجوم
+        const starsGeo = new THREE.BufferGeometry();
+        const starCount = 4000;
+        const posArray = new Float32Array(starCount * 3);
+        for(let i=0; i<starCount*3; i++) {
+            posArray[i] = (Math.random() - 0.5) * 900;
+        }
+        starsGeo.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+        const starsMat = new THREE.PointsMaterial({size: 0.25, color: 0xffffff, transparent: true, opacity: 0.8});
+        const starField = new THREE.Points(starsGeo, starsMat);
+        scene.add(starField);
+
+        // إضاءة
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+        scene.add(ambientLight);
+        const sunLight = new THREE.DirectionalLight(0xffffff, 1.3);
+        sunLight.position.set(25, 10, 25);
+        scene.add(sunLight);
+
+        // --- 4. الدبابيس والمسار ---
+        function latLongToVector3(lat, lon, radius) {
+            const phi = (90 - lat) * (Math.PI / 180);
+            const theta = (lon + 180) * (Math.PI / 180);
+            const x = -(radius * Math.sin(phi) * Math.cos(theta));
+            const z = (radius * Math.sin(phi) * Math.sin(theta));
+            const y = (radius * Math.cos(phi));
+            return new THREE.Vector3(x, y, z);
+        }
+
+        function createPin(index, title) {
+            const group = new THREE.Group();
+            
+            // جسم الدبوس
+            const pinGeo = new THREE.ConeGeometry(0.15, 0.7, 16);
+            const pinMat = new THREE.MeshLambertMaterial({ color: 0xdc2626 });
+            const pin = new THREE.Mesh(pinGeo, pinMat);
+            pin.rotation.x = Math.PI;
+            pin.position.y = 0.35;
+            group.add(pin);
+
+            // رأس الدبوس
+            const ballGeo = new THREE.SphereGeometry(0.22, 16, 16);
+            const ball = new THREE.Mesh(ballGeo, pinMat);
+            ball.position.y = 0.8;
+            group.add(ball);
+
+            // التسمية النصية
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 512; canvas.height = 256;
+            
+            // خلفية للنص
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+            ctx.beginPath();
+            ctx.roundRect(20, 80, 472, 100, 20);
+            ctx.fill();
+            ctx.strokeStyle = '#2dd4bf';
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            // كتابة الرقم والعنوان
+            ctx.font = 'Bold 50px "Cairo"';
+            ctx.fillStyle = '#2dd4bf';
+            ctx.textAlign = 'right';
+            ctx.fillText(index + 1 + ".", 460, 150);
+            
+            ctx.fillStyle = 'white';
+            ctx.textAlign = 'center';
+            ctx.fillText(title, 256, 150);
+            
+            const texture = new THREE.CanvasTexture(canvas);
+            const spriteMat = new THREE.SpriteMaterial({ map: texture, transparent: true });
+            const sprite = new THREE.Sprite(spriteMat);
+            sprite.position.y = 1.8;
+            sprite.scale.set(3, 1.5, 1);
+            group.add(sprite);
+
+            return group;
+        }
+
+        const markers = [];
+        const pathPoints = [];
+        
+        locations.forEach((loc, idx) => {
+            const pos = latLongToVector3(loc.lat, loc.lon, 5);
+            const pinGroup = createPin(idx, loc.title);
+            
+            pinGroup.position.copy(pos);
+            pinGroup.lookAt(0,0,0);
+            pinGroup.rotateX(-Math.PI/2); 
+            
+            // حفظ البيانات للتحريك والتفاعل
+            pinGroup.userData = { 
+                id: idx, ...loc, 
+                basePos: pos.clone(),
+                normal: pos.clone().normalize()
+            };
+            
+            earthGroup.add(pinGroup);
+            markers.push(pinGroup);
+            
+            pathPoints.push(latLongToVector3(loc.lat, loc.lon, 5.08));
+
+            // إضافة للقائمة
+            const listItem = document.createElement('div');
+            listItem.className = 'tour-item';
+            listItem.innerHTML = `<div class="tour-num">${loc.id}</div> ${loc.title}`;
+            listItem.onclick = () => navigateTo(idx);
+            document.getElementById('tourList').appendChild(listItem);
+        });
+
+        // رسم المسار المنحني
+        const curve = new THREE.CatmullRomCurve3(pathPoints, false, 'catmullrom', 0.1);
+        const points = curve.getPoints(150);
+        const lineGeo = new THREE.BufferGeometry().setFromPoints(points);
+        const lineMat = new THREE.LineBasicMaterial({ color: 0xfacc15, linewidth: 2, opacity: 0.7, transparent: true });
+        const line = new THREE.Line(lineGeo, lineMat);
+        earthGroup.add(line);
+
+        // --- 5. المنطق التفاعلي ---
+        let currentIndex = -1;
+        let isQuizMode = false;
+        let quizTargetIndex = -1;
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        function navigateTo(index) {
+            if (isQuizMode) return;
+            if (index < 0) index = locations.length - 1;
+            if (index >= locations.length) index = 0;
+            
+            currentIndex = index;
+            const data = locations[index];
+            
+            // تحديث واجهة المستخدم
+            document.querySelectorAll('.tour-item').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tour-item')[index].classList.add('active');
+
+            // فتح البطاقة
+            showInfo(data);
+            
+            // تحريك الكاميرا
+            const targetPos = markers[index].userData.basePos.clone().normalize().multiplyScalar(14);
+            gsap.to(camera.position, {
+                x: targetPos.x, y: targetPos.y, z: targetPos.z,
+                duration: 1.5, ease: "power2.inOut",
+                onUpdate: () => controls.update()
+            });
+            controls.autoRotate = false;
+        }
+
+        function showInfo(data) {
+            document.getElementById('cardTitle').innerText = `${data.id}. ${data.title}`;
+            document.getElementById('cardContent').innerHTML = data.content;
+            const img = document.getElementById('cardImage');
+            const diagContainer = document.getElementById('diagramContainer');
+            
+            if (data.img) { 
+                img.src = data.img; 
+                document.getElementById('imageCaption').innerText = data.caption || "رسم توضيحي";
+                diagContainer.classList.remove('hidden'); 
+            } else { 
+                diagContainer.classList.add('hidden'); 
+            }
+            
+            document.getElementById('infoCard').classList.add('active');
+            stopSpeech();
+        }
+
+        function closeInfo() {
+            document.getElementById('infoCard').classList.remove('active');
+            stopSpeech();
+            if (!isQuizMode) controls.autoRotate = true;
+        }
+
+        function moveTour(dir) { navigateTo(currentIndex + dir); }
+
+        // التفاعل بالنقر على الدبابيس
+        window.addEventListener('pointerdown', (e) => {
+            if (e.target.closest('.ui-panel') || e.target.closest('.info-card') || e.target.closest('.tour-list')) return;
+
+            mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(earthGroup.children, true);
+            
+            if (intersects.length > 0) {
+                let target = null;
+                let obj = intersects[0].object;
+                while(obj.parent && obj.parent !== earthGroup) {
+                    if (obj.parent.userData.id !== undefined) { target = obj.parent; break; }
+                    obj = obj.parent;
+                }
+
+                if (target) {
+                    if (isQuizMode) checkAnswer(target.userData.id);
+                    else navigateTo(target.userData.id);
+                }
+            }
+        });
+
+        // --- 6. وضع الاختبار ---
+        function toggleQuizMode() {
+            isQuizMode = !isQuizMode;
+            const overlay = document.getElementById('quizOverlay');
+            const btnText = document.getElementById('quizBtnText');
+            
+            if (isQuizMode) {
+                closeInfo();
+                overlay.style.display = 'block';
+                btnText.innerText = "إنهاء الاختبار";
+                controls.autoRotate = false;
+                nextQuestion();
+            } else {
+                overlay.style.display = 'none';
+                btnText.innerText = "اختبر معلوماتك";
+                controls.autoRotate = true;
+            }
+        }
+
+        function nextQuestion() {
+            // اختيار سؤال عشوائي من القائمة
+            quizTargetIndex = Math.floor(Math.random() * locations.length);
+            const q = locations[quizTargetIndex];
+            document.getElementById('quizQuestion').innerText = q.question;
+            
+            // إبعاد الكاميرا لرؤية الأرض بالكامل
+            gsap.to(camera.position, { x: 20, y: 15, z: 20, duration: 1.5 });
+        }
+
+        function checkAnswer(clickedIndex) {
+            if (clickedIndex === quizTargetIndex) {
+                alert("✅ أحسنت! إجابة صحيحة.");
+                nextQuestion();
+            } else {
+                alert("❌ خطأ، حاول مرة أخرى.");
+            }
+        }
+
+        // --- 7. الصوت ---
+        let synth = window.speechSynthesis;
+        function toggleSpeech() {
+            if (synth.speaking) { stopSpeech(); return; }
+            const text = document.getElementById('cardContent').innerText;
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'ar-SA';
+            utterance.onstart = () => document.getElementById('speakBtn').classList.add('playing');
+            utterance.onend = () => document.getElementById('speakBtn').classList.remove('playing');
+            synth.speak(utterance);
+        }
+        function stopSpeech() {
+            if (synth.speaking) synth.cancel();
+            document.getElementById('speakBtn').classList.remove('playing');
+        }
+
+        // --- 8. التحريك ---
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = clock.getElapsedTime();
+            controls.update();
+            
+            // تحريك الدبابيس (طوفان)
+            markers.forEach((marker, i) => {
+                const offset = Math.sin(time * 2 + i) * 0.1;
+                const newPos = marker.userData.basePos.clone().add(
+                    marker.userData.normal.clone().multiplyScalar(offset)
+                );
+                marker.position.copy(newPos);
+            });
+
+            // تحريك السحب
+            clouds.rotation.y += 0.0004;
+            
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        function openFullscreen(img) {
+            if (img.requestFullscreen) img.requestFullscreen();
+        }
+    </script>
+</body>
+</html>
